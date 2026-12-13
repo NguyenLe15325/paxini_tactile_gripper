@@ -1,0 +1,66 @@
+version: 2.0.0
+geometry:
+  min_width_mm: 0.0
+  max_width_mm: 103.05
+  export_width_mm: 103.05
+  pinion_module_mm: 1.25
+  pinion_teeth: 20
+  finger_axis_z_mm: 152.95
+  pad_length_mm: 53.0
+  pad_width_mm: 25.0
+  finger_min_deg: -90.0
+  finger_max_deg: 90.0
+servos:
+  port: auto
+  baudrate: 1000000
+  timeout_s: 0.05
+  read_eeprom_limits_on_connect: true
+  require_non_wrapping_eeprom: true
+  startup_position_tolerance_ticks: 40
+  default_speed_ticks_s: 1200
+  default_acc: 50
+  default_torque_limit: 600
+  gripper:
+    id: 1
+    min_tick: 704
+    max_tick: 3391
+    open_is_higher_tick: false
+    soft_margin_ticks: 20
+    soft_min_width_mm: 0.0
+    soft_max_width_mm: 102.0
+  left_finger:
+    id: 2
+    min_tick: 1024
+    max_tick: 3072
+    neutral_tick: null
+    direction_sign: 1
+    soft_margin_ticks: 15
+    soft_min_deg: -88.0
+    soft_max_deg: 88.0
+  right_finger:
+    id: 3
+    min_tick: 1024
+    max_tick: 3072
+    neutral_tick: null
+    direction_sign: -1
+    soft_margin_ticks: 15
+    soft_min_deg: -88.0
+    soft_max_deg: 88.0
+tactile:
+  port: auto
+  left_channel: Little-Proximal
+  right_channel: Ring-Proximal
+  expected_sensor_model: CP-L5325-Omega
+  tare_on_connect: true
+  poll_hz: 100.0
+control:
+  grasp_default_target_force_n: 2.0
+  max_safe_force_n: 8.0
+  tactile_stale_timeout_s: 0.25
+  grasp_step_mm: 1.0
+  grasp_loop_hz: 50.0
+  grasp_stall_load_pct: 40.0
+  grasp_stall_current_ma: 900.0
+  grasp_stall_pos_error_mm: 3.5
+  grasp_stall_duration_s: 0.18
+  fallback_torque_limit: 350

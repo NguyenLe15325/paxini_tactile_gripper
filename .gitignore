@@ -1,0 +1,18 @@
+# Python / virtualenvs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# SolidWorks lock & temporary files
+~$*
+*.swp
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,102 @@
+<mujoco model="paxini_tactile_gripper_v2">
+  <!--
+    PaXini Tactile Gripper v2.0.0 - MuJoCo MJCF Digital Twin Model
+    Frame convention:
+      +Z : forward (bottom face of 2-M7-STATOR -> fingertips)
+      +Y : up (wrist camera mount side on reBot B601 RS)
+      +X : left claw (+X x +Y = +Z)
+    Joint convention:
+      left_slider_joint  : [0.0, 0.051525] m along +X (0 = closed, 0.051525 = 103.05 mm open)
+      right_slider_joint : [0.0, 0.051525] m along -X (coupled 1:1 with left_slider_joint)
+      left_finger_joint  : [-pi/2, +pi/2] rad around +X at Z=0.15295 m
+      right_finger_joint : [-pi/2, +pi/2] rad around +X at Z=0.15295 m
+  -->
+  <compiler angle="radian" meshdir="../meshes" autolimits="true"/>
+
+  <default>
+    <default class="paxini_gripper">
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="1"/>
+      </default>
+      <default class="collision">
+        <geom type="box" group="3" rgba="0.2 0.8 0.2 0.25" friction="1.0 0.02 0.01"/>
+      </default>
+    </default>
+  </default>
+
+  <asset>
+    <mesh name="base_mesh" file="base.STL" scale="0.001 0.001 0.001"/>
+    <mesh name="left_slider_mesh" file="left_slider.STL" scale="0.001 0.001 0.001"/>
+    <mesh name="right_slider_mesh" file="right_slider.STL" scale="0.001 0.001 0.001"/>
+    <mesh name="left_finger_mesh" file="left_finger.STL" scale="0.001 0.001 0.001"/>
+    <mesh name="right_finger_mesh" file="right_finger.STL" scale="0.001 0.001 0.001"/>
+
+    <material name="mat_base" rgba="0.28 0.31 0.36 1.0" specular="0.3" shininess="0.4"/>
+    <material name="mat_slider" rgba="0.48 0.52 0.58 1.0" specular="0.35" shininess="0.4"/>
+    <material name="mat_finger" rgba="0.18 0.20 0.24 1.0" specular="0.25" shininess="0.3"/>
+  </asset>
+
+  <worldbody>
+    <body name="gripper_base_link" pos="0 0 0" childclass="paxini_gripper">
+      <inertial pos="0 0 0.048" mass="0.260" diaginertia="0.00028 0.00095 0.00090"/>
+      <geom name="base_visual" class="visual" mesh="base_mesh" material="mat_base"/>
+      <geom name="base_collision" class="collision" pos="0 0 0.0475" size="0.103 0.0325 0.0475"/>
+
+      <!-- Tool Center Point -->
+      <site name="gripper_tcp" pos="0 0 0.15295" size="0.003" rgba="1 0.8 0 0.8"/>
+
+      <!-- ==================== LEFT CLAW (+X, STS3215 ID 2) ==================== -->
+      <body name="left_slider_link" pos="0 0 0">
+        <inertial pos="0.032 0 0.115" mass="0.110" diaginertia="0.00010 0.00014 0.00010"/>
+        <joint name="left_slider_joint" type="slide" axis="1 0 0" range="0.0 0.051525" damping="1.5"/>
+        <geom name="left_slider_visual" class="visual" mesh="left_slider_mesh" pos="-0.051525 0 0" material="mat_slider"/>
+        <geom name="left_slider_collision" class="collision" pos="0.038 0 0.120" size="0.021 0.0225 0.044"/>
+
+        <body name="left_finger_link" pos="0 0 0.15295">
+          <inertial pos="0.010 0 0" mass="0.035" diaginertia="0.000012 0.000010 0.000005"/>
+          <joint name="left_finger_joint" type="hinge" axis="1 0 0" range="-1.57079632679 1.57079632679" damping="0.1"/>
+          <geom name="left_finger_visual" class="visual" mesh="left_finger_mesh" pos="-0.051525 0 -0.15295" material="mat_finger"/>
+          <geom name="left_finger_collision" class="collision" pos="0.0098 0 0" size="0.0098 0.0127 0.0267"/>
+          <!-- Tactile pad frame (PXSR verified: +Y = +Z_base, +Z = -X_base inward, +X = -Y_base) -->
+          <site name="left_tactile_site" pos="0 0 0" quat="0.5 0.5 -0.5 -0.5" size="0.0015" rgba="0.1 0.8 1.0 0.0"/>
+        </body>
+      </body>
+
+      <!-- ==================== RIGHT CLAW (-X, STS3215 ID 3) ==================== -->
+      <body name="right_slider_link" pos="0 0 0">
+        <inertial pos="-0.032 0 0.115" mass="0.110" diaginertia="0.00010 0.00014 0.00010"/>
+        <joint name="right_slider_joint" type="slide" axis="-1 0 0" range="0.0 0.051525" damping="1.5"/>
+        <geom name="right_slider_visual" class="visual" mesh="right_slider_mesh" pos="0.051525 0 0" material="mat_slider"/>
+        <geom name="right_slider_collision" class="collision" pos="-0.038 0 0.120" size="0.021 0.0225 0.044"/>
+
+        <body name="right_finger_link" pos="0 0 0.15295">
+          <inertial pos="-0.010 0 0" mass="0.035" diaginertia="0.000012 0.000010 0.000005"/>
+          <joint name="right_finger_joint" type="hinge" axis="1 0 0" range="-1.57079632679 1.57079632679" damping="0.1"/>
+          <geom name="right_finger_visual" class="visual" mesh="right_finger_mesh" pos="0.051525 0 -0.15295" material="mat_finger"/>
+          <geom name="right_finger_collision" class="collision" pos="-0.0098 0 0" size="0.0098 0.0127 0.0267"/>
+          <!-- Tactile pad frame (PXSR verified: +Y = +Z_base, +Z = +X_base inward, +X = +Y_base) -->
+          <site name="right_tactile_site" pos="0 0 0" quat="0.5 0.5 0.5 0.5" size="0.0015" rgba="0.1 0.8 1.0 0.0"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint name="rack_pinion_mimic" joint1="right_slider_joint" joint2="left_slider_joint" polycoef="0 1 0 0 0"/>
+  </equality>
+
+  <actuator>
+    <position name="gripper_width_act" joint="left_slider_joint" kp="400" ctrlrange="0.0 0.051525" forcerange="-30 30"/>
+    <position name="left_finger_act" joint="left_finger_joint" kp="15" ctrlrange="-1.57079632679 1.57079632679" forcerange="-3 3"/>
+    <position name="right_finger_act" joint="right_finger_joint" kp="15" ctrlrange="-1.57079632679 1.57079632679" forcerange="-3 3"/>
+  </actuator>
+
+  <sensor>
+    <jointpos name="left_slider_pos" joint="left_slider_joint"/>
+    <jointpos name="right_slider_pos" joint="right_slider_joint"/>
+    <jointpos name="left_finger_pos" joint="left_finger_joint"/>
+    <jointpos name="right_finger_pos" joint="right_finger_joint"/>
+    <touch name="left_pad_touch" site="left_tactile_site"/>
+    <touch name="right_pad_touch" site="right_tactile_site"/>
+  </sensor>
+</mujoco>
