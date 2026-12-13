@@ -233,55 +233,67 @@ def test_cp_l5325_omega_6dof_wrench_and_cop() -> None:
     assert w2.torque_nm[2] > 0.04  # pure twist torque with zero net force!
 
 
-def test_grasp_falls_back_to_servo_torque_when_tactile_stale() -> None:
-    cfg = load_config()
-    cfg.control.grasp_loop_hz = 200.0
-    cfg.control.grasp_step_mm = 2.0
-
-    with GripperController(cfg, mock=True, mock_object_width_mm=None) as ctrl:
+def test_tactile_fault_holds_or_disables_servo() -> None:
+    # 1. Default on_tactile_fault='hold': stops immediately and holds current position without squeezing
+    cfg_hold = load_config()
+    cfg_hold.control.on_tactile_fault = "hold"
+    with GripperController(cfg_hold, mock=True, mock_object_width_mm=50.0) as ctrl:
         assert isinstance(ctrl.sensor, MockPaxiniSensor)
-        assert isinstance(ctrl.bus, MockFeetechBus)
-
-        # Simulate unplugged/frozen PaXini board + STS3250 hitting load threshold on an object
+        start_w = ctrl.get_width_mm()
         ctrl.sensor.set_stale(True)
         assert ctrl.is_tactile_healthy() is False
-        ctrl.bus.inject_load(cfg.servos.gripper.id, load_pct=45.0)
 
         res = ctrl.grasp_until_contact(target_force_n=2.0, speed=3000)
-        assert res.contact_reached is True
-        assert res.used_fallback is True
-        assert res.reason == "servo_torque_fallback"
+        assert res.contact_reached is False
+        assert res.tactile_fault is True
+        assert res.reason == "tactile_fault_hold"
+        assert ctrl.torque_enabled is True
+        assert ctrl.get_width_mm() == pytest.approx(start_w, abs=0.5)
+
+        # Guarded set_width also blocks closing while tactile is stale, but allows opening
+        ctrl.set_width(10.0, speed=3000, wait=True)
+        assert ctrl.get_width_mm() == pytest.approx(start_w, abs=1.0)
+
+    # 2. on_tactile_fault='disable': immediately disables servo torque on tactile disconnect
+    cfg_dis = load_config()
+    cfg_dis.control.on_tactile_fault = "disable"
+    with GripperController(cfg_dis, mock=True, mock_object_width_mm=50.0) as ctrl:
+        assert isinstance(ctrl.sensor, MockPaxiniSensor)
+        ctrl.sensor.set_stale(True)
+        res = ctrl.grasp_until_contact(target_force_n=2.0, speed=3000)
+        assert res.contact_reached is False
+        assert res.tactile_fault is True
+        assert res.reason == "tactile_fault_disabled"
+        assert ctrl.torque_enabled is False
 
 
-def test_grasp_falls_back_on_position_stall_and_clamps_max_safe_force() -> None:
+def test_max_safe_force_clamp_and_emergency_jam_stop() -> None:
     cfg = load_config()
     cfg.control.grasp_loop_hz = 200.0
     cfg.control.grasp_step_mm = 2.0
-    cfg.control.grasp_stall_duration_s = 0.05
     cfg.control.max_safe_force_n = 5.0
 
-    # 1. Rigid mechanical jam with tactile disabled -> stops via position-following stall fallback
-    with GripperController(cfg, mock=True, enable_tactile=False) as ctrl:
-        assert isinstance(ctrl.bus, MockFeetechBus)
-        ctrl.bus.inject_load(cfg.servos.gripper.id, load_pct=10.0, jammed=True)
-        res = ctrl.grasp_until_contact(target_force_n=2.0, speed=3000)
-        assert res.contact_reached is True
-        assert res.used_fallback is True
-        assert res.reason == "servo_torque_fallback"
-
-    # 2. Requesting excessive force (50 N) gets clamped to max_safe_force_n (5 N), and close_jaws(safe=True) stops safely
+    # 1. close_jaws(safe=True) stops safely at max_safe_force_n (5 N) instead of crushing
     with GripperController(cfg, mock=True, mock_object_width_mm=50.0) as ctrl:
         res_safe = ctrl.close_jaws(safe=True, speed=3000)
         assert res_safe.contact_reached is True
         assert res_safe.reason == "target_force_reached"
-        assert res_safe.left_normal_force_n < 7.0  # stopped near max_safe_force_n=5 N, not crushed
+        assert res_safe.left_normal_force_n < 7.0
 
-    # 3. Direct set_width(0.0, wait=True) also respects max_safe_force_n force guard (never crushes to 0 mm)
+    # 2. Direct set_width(0.0, wait=True) respects max_safe_force_n force guard; reopening always allowed
     with GripperController(cfg, mock=True, mock_object_width_mm=50.0) as ctrl:
         ctrl.set_width(0.0, speed=3000, wait=True)
-        assert ctrl.get_width_mm() > 35.0  # stopped on contact at max_safe_force_n, did not crush to 0 mm
-        # Opening back up is always allowed even while in contact
+        assert ctrl.get_width_mm() > 35.0
         ctrl.set_width(90.0, speed=3000, wait=True)
         assert ctrl.get_width_mm() > 85.0
+
+    # 3. Emergency jam cutoff stops grasping if STS3250 hits load limit while object misses pad
+    with GripperController(cfg, mock=True, mock_object_width_mm=None) as ctrl:
+        assert isinstance(ctrl.bus, MockFeetechBus)
+        ctrl.bus.inject_load(cfg.servos.gripper.id, load_pct=45.0)
+        res_jam = ctrl.grasp_until_contact(target_force_n=2.0, speed=3000)
+        assert res_jam.contact_reached is False
+        assert res_jam.reason == "emergency_servo_jam_stop"
+
 
 

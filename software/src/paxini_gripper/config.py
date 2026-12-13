@@ -101,13 +101,11 @@ class ControlConfig:
     grasp_default_target_force_n: float = 2.0
     max_safe_force_n: float = 8.0
     tactile_stale_timeout_s: float = 0.25
+    on_tactile_fault: str = "hold"  # "hold" or "disable"
     grasp_step_mm: float = 1.0
     grasp_loop_hz: float = 50.0
     grasp_stall_load_pct: float = 40.0
     grasp_stall_current_ma: float = 900.0
-    grasp_stall_pos_error_mm: float = 3.5
-    grasp_stall_duration_s: float = 0.18
-    fallback_torque_limit: int = 350
 
 
 @dataclass
@@ -158,6 +156,10 @@ class GripperConfig:
 
         if self.geometry.max_width_mm <= self.geometry.min_width_mm:
             raise ConfigError("geometry.max_width_mm must be > geometry.min_width_mm")
+        if self.control.on_tactile_fault not in ("hold", "disable"):
+            raise ConfigError(
+                f"control.on_tactile_fault must be 'hold' or 'disable', got {self.control.on_tactile_fault!r}"
+            )
 
 
 def validate_single_turn_limits(min_tick: int, max_tick: int, label: str = "servo") -> None:

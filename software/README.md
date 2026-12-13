@@ -6,7 +6,7 @@ Minimal cross-platform Python control library, Tkinter Control GUI, CLI, URDF/Xa
 - **Zero-config USB auto-discovery**: Automatically detects FE-URT-1 (`CH340`/`CP210x`/`FTDI`) and the PaXini High-Speed Communication Board (`GD32`/`STM32` CDC + live version handshake).
 - **Live EEPROM safety & sync**: Reads Feetech EEPROM min/max limits and present positions before enabling torque; blocks torque-on if any servo violates single-turn `[0, 4095]` bounds.
 - **6-DOF tactile wrench & 239-point CoP**: Uses [config/cp_l5325_omega_taxels.npz](config/cp_l5325_omega_taxels.npz) to compute per-pad `(Fx, Fy, Fz, Tx, Ty, Tz)`, 3D Center of Pressure, and combined gripper TCP wrench in a consistent reaction-force frame.
-- **4-layer grasp safety**: Enforces `max_safe_force_n` on grasps and jaw-width closing, detects stale/disconnected tactile streams, and automatically falls back to STS3250 load/current/position-stall sensing.
+- **Tactile fail-safe grasp protection**: Enforces `max_safe_force_n` (`8.0 N`) on grasps and jaw-width closing; if tactile frames go stale (`> 0.25 s`) or disconnect, immediately stops closing and holds position (`on_tactile_fault: "hold"`) or disables torque (`"disable"`), with STS3250 load/current strictly as an emergency hard-jam cutoff.
 - **Live 3D digital twin & Control GUI**: MuJoCo passive viewer with real v2.0.0 STL meshes, 239-taxel contact heatmap, and CoP-anchored 3D force arrows paired with a Tkinter control panel (`paxini-gripper gui`).
 
 ## Development & Tests

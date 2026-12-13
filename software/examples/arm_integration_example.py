@@ -35,10 +35,10 @@ def main() -> None:
         # 1. Open and move fingers to neutral 0 deg
         ee.release()
 
-        # 2. Safe tactile grasp (automatically falls back to STS3250 torque if tactile is stale/offline)
+        # 2. Safe tactile grasp (immediately holds/disables on tactile disconnect)
         res = ee.grasp(target_force_n=args.force)
         print(
-            f"Grasp -> contact={res.contact_reached} ({res.reason}, fallback={res.used_fallback}), "
+            f"Grasp -> contact={res.contact_reached} ({res.reason}, tactile_fault={res.tactile_fault}), "
             f"width={res.final_width_mm:.2f} mm, F_L={res.left_normal_force_n:.2f} N, "
             f"F_R={res.right_normal_force_n:.2f} N"
         )

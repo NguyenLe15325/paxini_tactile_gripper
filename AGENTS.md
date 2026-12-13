@@ -57,7 +57,7 @@ pip install -e "<path-to-this-repo>/software[all]"
 1. **Single-turn encoder safety**: All 3 servos MUST stay strictly inside `[0, 4095]` (`0 < min < max < 4095`, operating mode `0`) without crossing `0/4095`. Never disable `require_non_wrapping_eeprom` or startup position verification.
 2. **Never write to servo EEPROM from software**: EEPROM registers `9` & `11` are the read-only hardware hard-stop source of truth (`read_eeprom_limits_on_connect: true` syncs them into memory at connect time).
 3. **Never command `speed=0` or `acc=0`**: On Feetech STS servos, `0` means maximum unrestricted speed/acceleration.
-4. **Keep `force_guard=True` on closing moves**: `grasp_until_contact()`, `close_jaws(safe=True)`, and `set_width()` enforce `max_safe_force_n` (`8.0 N`) and automatically fall back to STS3250 torque/current/position-stall sensing (`fallback_torque_limit: 350`) if tactile frames go stale (`> 0.25 s`) or offline.
+4. **Keep `force_guard=True` on closing moves (fail-safe on tactile fault)**: `grasp_until_contact()`, `close_jaws(safe=True)`, and `set_width()` enforce `max_safe_force_n` (`8.0 N`). If tactile frames go stale (`> 0.25 s`) or the sensor disconnects, closing immediately halts and either holds position (`on_tactile_fault: "hold"`, default) or disables torque (`"disable"`) — **do not rely on STS3250 torque/current for force-controlled grasping** (STS3250 `load_pct >= 40%` / `current_ma >= 900 mA` is strictly an emergency hard-jam cutoff). Opening wider is always allowed.
 5. **Hardware tactile calibration**: Never call `hardware_calibrate_tactile()` while holding an object or touching the pads — both pads must be completely still with zero external load.
 
 ## Offline Testing & Verification

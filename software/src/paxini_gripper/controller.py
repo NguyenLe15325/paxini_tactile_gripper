@@ -84,7 +84,7 @@ class GraspResult:
     left_normal_force_n: float
     right_normal_force_n: float
     elapsed_s: float
-    used_fallback: bool = False
+    tactile_fault: bool = False
     servo_load_pct: float = 0.0
     servo_current_ma: float = 0.0
 
@@ -348,6 +348,27 @@ class GripperController:
     # ------------------------------------------------------------------
     # Motion Commands
     # ------------------------------------------------------------------
+    def _apply_tactile_fault_action(
+        self,
+        current_width_mm: float,
+        *,
+        speed: int,
+        acc: int,
+        torque_limit: int | None = None,
+    ) -> str:
+        """Execute configured fail-safe action ('hold' or 'disable') on tactile disconnect/fault."""
+        action = self.cfg.control.on_tactile_fault
+        if action == "disable":
+            self.set_torque(False)
+            logger.warning("Tactile sensor fault/disconnect — servo torque DISABLED (fail-safe).")
+            return "tactile_fault_disabled"
+        self.set_width(current_width_mm, speed=speed, acc=acc, torque_limit=torque_limit, force_guard=False)
+        logger.warning(
+            "Tactile sensor fault/disconnect — closing halted, holding position at %.2f mm.",
+            current_width_mm,
+        )
+        return "tactile_fault_hold"
+
     def set_width(
         self,
         width_mm: float,
@@ -363,10 +384,12 @@ class GripperController:
     ) -> int:
         """Command parallel jaw opening width (mm), clamped safely inside software/EEPROM limits.
 
-        When `force_guard=True` (default), closing moves (`width_mm < current_width`) are
-        guarded by `max_force_n` (default `control.max_safe_force_n`) and STS3250 torque/current
-        fallback: if contact force or stall load is already exceeded, further closing is blocked
-        (opening wider is always allowed), and `wait=True` stops immediately on impact.
+        When `force_guard=True` (default), closing moves (`width_mm < current_width`) are guarded:
+          - If tactile sensors are enabled and disconnect/go stale, further closing is blocked
+            (holding position or disabling torque per `control.on_tactile_fault`).
+          - If tactile normal force >= `max_force_n` (default `max_safe_force_n`), closing stops.
+          - Emergency STS3250 load/current jam limits also stop closing.
+        Opening wider (`width_mm > current_width`) is always allowed.
         """
         c_cfg = self.cfg.control
         f_limit = max_force_n if max_force_n is not None else c_cfg.max_safe_force_n
@@ -381,12 +404,15 @@ class GripperController:
             if closing:
                 tactile = self.get_tactile()
                 healthy = self.is_tactile_healthy(tactile)
+                if self.sensor is not None and not healthy:
+                    self._apply_tactile_fault_action(cur_w, speed=spd, acc=acc_v, torque_limit=torque_limit)
+                    return self.kin.width_mm_to_tick(cur_w, clamp_soft=True)
                 over_force = healthy and max(tactile.left.normal_force_n, tactile.right.normal_force_n) >= f_limit
-                over_servo = (
+                over_jam = (
                     abs(telem.load_pct) >= c_cfg.grasp_stall_load_pct
                     or telem.current_ma >= c_cfg.grasp_stall_current_ma
                 )
-                if over_force or (not healthy and over_servo):
+                if over_force or over_jam:
                     width_mm = cur_w
                     closing = False
 
@@ -407,12 +433,15 @@ class GripperController:
                 if force_guard and closing:
                     tactile = self.get_tactile()
                     healthy = self.is_tactile_healthy(tactile)
+                    if self.sensor is not None and not healthy:
+                        self._apply_tactile_fault_action(cur_w, speed=spd, acc=acc_v, torque_limit=torque_limit)
+                        return self.kin.width_mm_to_tick(cur_w, clamp_soft=True)
                     over_force = healthy and max(tactile.left.normal_force_n, tactile.right.normal_force_n) >= f_limit
-                    over_servo = (
+                    over_jam = (
                         abs(telem.load_pct) >= c_cfg.grasp_stall_load_pct
                         or telem.current_ma >= c_cfg.grasp_stall_current_ma
                     )
-                    if over_force or over_servo:
+                    if over_force or over_jam:
                         hold_tick = self.kin.width_mm_to_tick(cur_w, clamp_soft=True)
                         self.bus.write_goal(
                             self.cfg.servos.gripper.id,
@@ -502,7 +531,7 @@ class GripperController:
             self.open(wait=wait)
 
     # ------------------------------------------------------------------
-    # Tactile-Reactive Grasp Primitive (4-Layer Safety & Servo Fallback)
+    # Tactile-Reactive Grasp Primitive (Fail-Safe Hold / Disable)
     # ------------------------------------------------------------------
     def grasp_until_contact(
         self,
@@ -517,16 +546,15 @@ class GripperController:
         require_both_pads: bool = False,
         allow_unsafe_force: bool = False,
     ) -> GraspResult:
-        """Close the gripper incrementally until contact is detected safely.
+        """Close the gripper incrementally until tactile normal force reaches target_force_n.
 
-        4-Layer Defense-in-Depth:
-          1. Tactile force stop at `target_force_n` (clamped <= `max_safe_force_n` unless overridden).
-          2. Automatic tactile health/staleness guard: if tactile stream is offline or stale
-             (> `tactile_stale_timeout_s`), automatically drops STS3250 torque cap to
-             `fallback_torque_limit` and falls back cleanly to servo torque/stall sensing.
-          3. Servo load (`load_pct`), current (`current_ma`), and persistent position-following
-             stall detection always run as simultaneous safety backup.
-          4. Firmware EEPROM protection (hard limits + 60% torque cap + overload timer).
+        Fail-safe 3-layer protection:
+          1. PaXini tactile force stop at `target_force_n` (clamped <= `max_safe_force_n`).
+          2. Tactile fault/disconnect fail-safe: if tactile stream is offline or stale
+             (> `tactile_stale_timeout_s`), IMMEDIATELY stop closing and either hold position
+             (`on_tactile_fault="hold"`) or disable torque (`on_tactile_fault="disable"`).
+             Never blindly squeezes using servo torque.
+          3. Emergency hard-jam guard (STS3250 load/current limits) + firmware EEPROM protection.
         """
         c_cfg = self.cfg.control
         req_force = target_force_n if target_force_n is not None else c_cfg.grasp_default_target_force_n
@@ -547,156 +575,135 @@ class GripperController:
         min_w = max(min_width_mm, self.cfg.servos.gripper.soft_min_width_mm)
 
         self._cancel_motion.clear()
+
+        # Check tactile health BEFORE enabling torque or moving
+        t0 = time.monotonic()
+        telem = self.bus.read_telemetry(self.cfg.servos.gripper.id)
+        current_width = self.kin.tick_to_width_mm(telem.position_tick)
+        tactile = self.get_tactile()
+        if not self.is_tactile_healthy(tactile):
+            reason = self._apply_tactile_fault_action(
+                current_width, speed=spd, acc=acc_v, torque_limit=torque_limit
+            )
+            return GraspResult(
+                contact_reached=False,
+                reason=reason,
+                final_width_mm=current_width,
+                left_normal_force_n=0.0,
+                right_normal_force_n=0.0,
+                elapsed_s=time.monotonic() - t0,
+                tactile_fault=True,
+                servo_load_pct=telem.load_pct,
+                servo_current_ma=telem.current_ma,
+            )
+
         if not self._torque_enabled:
             self.set_torque(True)
 
-        t0 = time.monotonic()
-        used_fallback = False
-        fallback_cap_applied = False
-        stall_start: float | None = None
-        stall_ref_width: float | None = None
-        last_cmd_width: float | None = None
-        active_torque_limit = torque_limit if torque_limit is not None else self.cfg.servos.default_torque_limit
+        while True:
+            elapsed = time.monotonic() - t0
+            telem = self.bus.read_telemetry(self.cfg.servos.gripper.id)
+            current_width = self.kin.tick_to_width_mm(telem.position_tick)
+            tactile = self.get_tactile()
+            healthy = self.is_tactile_healthy(tactile)
 
-        try:
-            while True:
-                now = time.monotonic()
-                elapsed = now - t0
-
-                telem = self.bus.read_telemetry(self.cfg.servos.gripper.id)
-                current_width = self.kin.tick_to_width_mm(telem.position_tick)
-                tactile = self.get_tactile()
-                healthy = self.is_tactile_healthy(tactile)
-                fl = tactile.left.normal_force_n if healthy else 0.0
-                fr = tactile.right.normal_force_n if healthy else 0.0
-
-                if self._cancel_motion.is_set():
-                    self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=active_torque_limit)
-                    return GraspResult(
-                        contact_reached=False,
-                        reason="cancelled",
-                        final_width_mm=current_width,
-                        left_normal_force_n=fl,
-                        right_normal_force_n=fr,
-                        elapsed_s=elapsed,
-                        used_fallback=used_fallback,
-                        servo_load_pct=telem.load_pct,
-                        servo_current_ma=telem.current_ma,
-                    )
-
-                # Layer 2: Automatic fallback to gentler servo torque cap when tactile is unhealthy/stale
-                if not healthy and not fallback_cap_applied:
-                    used_fallback = True
-                    fallback_cap_applied = True
-                    active_torque_limit = min(active_torque_limit, c_cfg.fallback_torque_limit)
-                    self.bus.set_torque_limit(self.cfg.servos.gripper.id, active_torque_limit)
-                    logger.warning(
-                        "Tactile sensor unavailable or stale; falling back to STS3250 torque/stall sensing "
-                        "(torque_limit=%d).",
-                        active_torque_limit,
-                    )
-
-                # Layer 1: Primary tactile contact force stop (only when tactile stream is fresh & healthy)
-                if healthy:
-                    reached = (
-                        (fl >= target_f and fr >= target_f)
-                        if require_both_pads
-                        else (max(fl, fr) >= target_f)
-                    )
-                    if reached:
-                        self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=active_torque_limit)
-                        return GraspResult(
-                            contact_reached=True,
-                            reason="target_force_reached",
-                            final_width_mm=current_width,
-                            left_normal_force_n=fl,
-                            right_normal_force_n=fr,
-                            elapsed_s=elapsed,
-                            used_fallback=used_fallback,
-                            servo_load_pct=telem.load_pct,
-                            servo_current_ma=telem.current_ma,
-                        )
-
-                # Layer 3: Servo torque / current / position-following stall sensing (always active!)
-                load_tripped = abs(telem.load_pct) >= c_cfg.grasp_stall_load_pct
-                current_tripped = telem.current_ma >= c_cfg.grasp_stall_current_ma
-
-                pos_stalled = False
-                if last_cmd_width is not None and (current_width - last_cmd_width) >= 0.4:
-                    # True stall: jaws stopped closing (< 0.3 mm motion) while still commanded to close
-                    if stall_ref_width is None or abs(current_width - stall_ref_width) >= 0.3:
-                        stall_ref_width = current_width
-                        stall_start = now
-                    elif stall_start is not None and (now - stall_start) >= c_cfg.grasp_stall_duration_s:
-                        pos_stalled = True
-                else:
-                    stall_ref_width = None
-                    stall_start = None
-
-                if load_tripped or current_tripped or pos_stalled:
-                    self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=active_torque_limit)
-                    if used_fallback:
-                        reason = "servo_torque_fallback"
-                    elif load_tripped:
-                        reason = "servo_load_limit_reached"
-                    elif current_tripped:
-                        reason = "servo_current_limit_reached"
-                    else:
-                        reason = "servo_position_stall"
-                    return GraspResult(
-                        contact_reached=True,
-                        reason=reason,
-                        final_width_mm=current_width,
-                        left_normal_force_n=fl,
-                        right_normal_force_n=fr,
-                        elapsed_s=elapsed,
-                        used_fallback=used_fallback,
-                        servo_load_pct=telem.load_pct,
-                        servo_current_ma=telem.current_ma,
-                    )
-
-                if current_width <= min_w + 0.5:
-                    return GraspResult(
-                        contact_reached=False,
-                        reason="min_width_reached",
-                        final_width_mm=current_width,
-                        left_normal_force_n=fl,
-                        right_normal_force_n=fr,
-                        elapsed_s=elapsed,
-                        used_fallback=used_fallback,
-                        servo_load_pct=telem.load_pct,
-                        servo_current_ma=telem.current_ma,
-                    )
-
-                if elapsed >= timeout_s:
-                    self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=active_torque_limit)
-                    return GraspResult(
-                        contact_reached=False,
-                        reason="timeout",
-                        final_width_mm=current_width,
-                        left_normal_force_n=fl,
-                        right_normal_force_n=fr,
-                        elapsed_s=elapsed,
-                        used_fallback=used_fallback,
-                        servo_load_pct=telem.load_pct,
-                        servo_current_ma=telem.current_ma,
-                    )
-
-                # Advance goal smoothly just ahead of actual current width
-                next_width = max(min_w, current_width - step)
-                last_cmd_width = next_width
-                self.set_width(
-                    next_width,
-                    speed=spd,
-                    acc=acc_v,
-                    torque_limit=active_torque_limit,
-                    force_guard=False,
+            # Layer 2: Immediate fail-safe stop on tactile disconnect or stale frame
+            if not healthy:
+                reason = self._apply_tactile_fault_action(
+                    current_width, speed=spd, acc=acc_v, torque_limit=torque_limit
                 )
-                time.sleep(period)
-        finally:
-            # Restore default runtime torque cap if we dropped it during fallback
-            if fallback_cap_applied:
-                try:
-                    self.bus.set_torque_limit(self.cfg.servos.gripper.id, self.cfg.servos.default_torque_limit)
-                except Exception:
-                    pass
+                return GraspResult(
+                    contact_reached=False,
+                    reason=reason,
+                    final_width_mm=current_width,
+                    left_normal_force_n=0.0,
+                    right_normal_force_n=0.0,
+                    elapsed_s=elapsed,
+                    tactile_fault=True,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            fl = tactile.left.normal_force_n
+            fr = tactile.right.normal_force_n
+
+            if self._cancel_motion.is_set():
+                self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=torque_limit, force_guard=False)
+                return GraspResult(
+                    contact_reached=False,
+                    reason="cancelled",
+                    final_width_mm=current_width,
+                    left_normal_force_n=fl,
+                    right_normal_force_n=fr,
+                    elapsed_s=elapsed,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            # Layer 1: Primary PaXini tactile force target reached
+            reached = (
+                (fl >= target_f and fr >= target_f)
+                if require_both_pads
+                else (max(fl, fr) >= target_f)
+            )
+            if reached:
+                self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=torque_limit, force_guard=False)
+                return GraspResult(
+                    contact_reached=True,
+                    reason="target_force_reached",
+                    final_width_mm=current_width,
+                    left_normal_force_n=fl,
+                    right_normal_force_n=fr,
+                    elapsed_s=elapsed,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            # Layer 3: Emergency hard-jam cutoff (e.g. object caught on bracket off the sensor pad)
+            if abs(telem.load_pct) >= c_cfg.grasp_stall_load_pct or telem.current_ma >= c_cfg.grasp_stall_current_ma:
+                self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=torque_limit, force_guard=False)
+                return GraspResult(
+                    contact_reached=False,
+                    reason="emergency_servo_jam_stop",
+                    final_width_mm=current_width,
+                    left_normal_force_n=fl,
+                    right_normal_force_n=fr,
+                    elapsed_s=elapsed,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            if current_width <= min_w + 0.5:
+                return GraspResult(
+                    contact_reached=False,
+                    reason="min_width_reached",
+                    final_width_mm=current_width,
+                    left_normal_force_n=fl,
+                    right_normal_force_n=fr,
+                    elapsed_s=elapsed,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            if elapsed >= timeout_s:
+                self.set_width(current_width, speed=spd, acc=acc_v, torque_limit=torque_limit, force_guard=False)
+                return GraspResult(
+                    contact_reached=False,
+                    reason="timeout",
+                    final_width_mm=current_width,
+                    left_normal_force_n=fl,
+                    right_normal_force_n=fr,
+                    elapsed_s=elapsed,
+                    servo_load_pct=telem.load_pct,
+                    servo_current_ma=telem.current_ma,
+                )
+
+            next_width = max(min_w, current_width - step)
+            self.set_width(
+                next_width,
+                speed=spd,
+                acc=acc_v,
+                torque_limit=torque_limit,
+                force_guard=False,
+            )
+            time.sleep(period)

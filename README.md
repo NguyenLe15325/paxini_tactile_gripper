@@ -50,14 +50,13 @@ Verified against PaXini PXSR at `0°` neutral:
 > 3. **Startup Verification & Live EEPROM Sync**: With `read_eeprom_limits_on_connect: true` in [software/config/gripper_v2.yaml](software/config/gripper_v2.yaml), `GripperController` reads live EEPROM registers `9` & `11` and present positions **before enabling torque**, refuses torque-on if limits wrap or any servo boots out-of-range, and enforces software soft margins (`soft_margin_ticks`) + non-zero `speed` and `acc`. *(YAML `min_tick`/`max_tick` are only fallbacks for `--mock` mode; `neutral_tick: null` auto-centers at `(eeprom_min + eeprom_max) / 2`.)*
 > 4. **Unique Servo IDs**: Ensure all 3 servos on FE-URT-1 have distinct IDs (**ID `1`** = STS3250, **ID `2`** = Left STS3215, **ID `3`** = Right STS3215).
 
-### 2. 4-Layer Grasp Safety & Servo-Torque Fallback
+### 2. 3-Layer Tactile Fail-Safe Grasp Architecture
 
 | Layer | Mechanism | Behavior |
 |---|---|---|
 | **1. Tactile force limit** | `target_force_n` clamped `<= max_safe_force_n` (`8.0 N`) | Stops & holds on contact in `grasp_until_contact()`, `close_jaws(safe=True)`, guarded `set_width()` closing moves, and the GUI Jaw Width slider (reopening is always allowed). |
-| **2. Tactile fault guard** | Detects disconnected / stale frames (`> 0.25 s`) or `NaN` | Automatically lowers STS3250 runtime torque cap to `35%` (`fallback_torque_limit: 350`) and flags fallback mode. |
-| **3. STS3250 torque / stall sensing** | Monitors `load_pct >= 40%`, `current_ma >= 900 mA`, and position stall (`< 0.3 mm` motion for `0.18 s`) | Always active as simultaneous backup and primary fallback (`reason="servo_torque_fallback"`) if tactile sensing fails. |
-| **4. Firmware EEPROM protection** | [hardware/README.md](hardware/README.md) (`*_safe.xdat`) | Hardware hard limits, `60%` torque cap, `50% / 1 s` overload protection, and thermal/voltage cutoffs even if the host PC freezes. |
+| **2. Tactile fault fail-safe** | Detects disconnected / stale frames (`> 0.25 s`) or `NaN` | Immediately halts closing and either **holds current position** (`on_tactile_fault: "hold"`, default) or **disables torque** (`"disable"`) — never blindly squeezes using servo torque. |
+| **3. Emergency jam + EEPROM guard** | STS3250 `load_pct >= 40%` / `current_ma >= 900 mA` + [hardware/README.md](hardware/README.md) (`*_safe.xdat`) | Emergency stop for off-pad mechanical jams plus hardware hard limits, `60%` torque cap, `50% / 1 s` overload timer, and thermal/voltage cutoffs. |
 
 ---
 
@@ -107,7 +106,7 @@ paxini-gripper calibrate-sensors
 # 4. Launch interactive Control GUI + live 3D MuJoCo Digital Twin
 #    - Starts with torque OFF (move by hand safely); toggle Torque ON inside GUI to command
 #    - Includes Jaw Width (force-guarded), L/R Fingers + Sync Roll, Grasp/Safe Close/Open/STOP,
-#      Tare/HW Calibrate, live 239-point contact heatmap + CoP arrows, and 6-DOF telemetry
+#      Tare/HW Calibrate, live 239-point contact heatmap + CoP arrows, and 6-DOF + servo telemetry
 paxini-gripper gui
 ```
 
@@ -122,7 +121,7 @@ paxini-gripper gui
 | `paxini-gripper calibrate-sensors` | Send official PaXini hardware zero calibration (keep pads untouched) |
 | `paxini-gripper torque on\|off` | Enable or release torque on all 3 servos |
 | `paxini-gripper move --width W --left L --right R` | Command jaw width (`mm`, force-guarded when closing) and/or finger angles (`deg`) |
-| `paxini-gripper grasp --force F` | Close smoothly until tactile contact reaches `F` N (with automatic servo-torque fallback) |
+| `paxini-gripper grasp --force F` | Close smoothly until tactile contact reaches `F` N (fail-safe hold/disable on sensor disconnect) |
 | `paxini-gripper stream --hz 20` | Print live joint positions + 6-DOF force (`N`) & torque (`mN·m`) stream (`torque OFF` by default) |
 | `paxini-gripper ros2 --hz 50` | Launch optional ROS 2 bridge node (`/joint_states` + 6-DOF `WrenchStamped`) |
 
@@ -140,7 +139,7 @@ with GripperController(mock=False) as ctrl:
     ee = GenericArmGripperAdapter(ctrl)
     obs = ee.get_observation()  # joint_positions, width_mm, 6-DOF pad & TCP wrenches, CoP, 239x3 taxels
     ee.send_action(width_norm=0.5, left_finger_rad=0.3, right_finger_rad=0.3)
-    res = ee.grasp(target_force_n=2.0)  # auto-falls back to STS3250 torque if tactile is offline/stale
+    res = ee.grasp(target_force_n=2.0)  # fail-safe hold/disable if tactile disconnects or goes stale
 ```
 
 ### URDF / Xacro (ROS 2 / MoveIt / RViz)
@@ -171,14 +170,15 @@ paxini_tactile_gripper/
 └── software/
     ├── config/               # gripper_v2.yaml & cp_l5325_omega_taxels.npz (239-point curved pad geometry)
     ├── description/          # Exported v2.0.0 STL meshes, URDF/Xacro, and MuJoCo MJCF models
+    ├── examples/             # arm_integration_example.py (canonical generic arm integration script)
     ├── src/paxini_gripper/
     │   ├── config.py         # Typed YAML loader + single-turn safety validation
     │   ├── kinematics.py     # Rack-and-pinion, ±90° finger & verified PXSR 3D frame transforms
     │   ├── tactile_geometry.py # 239-taxel curved-surface 6-DOF wrench & CoP computation
     │   ├── drivers/          # Native FE-URT-1 Feetech STS bus & PaXini High-Speed Board drivers
-    │   ├── controller.py     # Unified GripperController with 4-layer grasp safety & servo fallback
+    │   ├── controller.py     # Unified GripperController with tactile fail-safe hold/disable
     │   ├── twin/             # Live MuJoCo 3D digital twin viewer & Tkinter Control GUI
     │   ├── adapters/         # Generic Python arm adapter & optional ROS 2 bridge node
     │   └── cli.py            # `paxini-gripper` CLI entry point
-    └── tests/                # Unit, 6-DOF wrench, fallback safety & MuJoCo geometry tests
+    └── tests/                # Unit, 6-DOF wrench, fail-safe & MuJoCo geometry tests
 ```

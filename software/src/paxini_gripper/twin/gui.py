@@ -133,7 +133,7 @@ class GripperControlGUI:
         )
 
         # --- Tactile Grasp & Quick Actions ---
-        frm_g = ttk.LabelFrame(self.root, text="Grasp & Quick Actions (4-Layer Safety)")
+        frm_g = ttk.LabelFrame(self.root, text="Grasp & Quick Actions (Tactile Fail-Safe)")
         frm_g.pack(fill="x", **pad)
 
         self.lbl_force_val = self._add_slider(
@@ -308,9 +308,9 @@ class GripperControlGUI:
                     target_force_n=target_force_n,
                     speed=spd,
                 )
-                fb = " [SERVO FALLBACK]" if res.used_fallback else ""
+                fault = " [TACTILE FAULT]" if res.tactile_fault else ""
                 msg = (
-                    f"{label}: {res.reason}{fb} | w={res.final_width_mm:.1f} mm | "
+                    f"{label}: {res.reason}{fault} | w={res.final_width_mm:.1f} mm | "
                     f"FL={res.left_normal_force_n:.2f} N, FR={res.right_normal_force_n:.2f} N | "
                     f"load={res.servo_load_pct:.0f}%"
                 )
@@ -319,7 +319,7 @@ class GripperControlGUI:
             finally:
                 self._busy_motion = False
             if not self._closing:
-                self.root.after(0, lambda: self._set_status(msg))
+                self.root.after(0, lambda: (self._refresh_torque_button(), self._set_status(msg)))
 
         threading.Thread(target=worker, name="gui-grasp-worker", daemon=True).start()
 
@@ -406,7 +406,7 @@ class GripperControlGUI:
                     self.twin._draw_force_arrows(self._viewer, st)
                 self._viewer.sync()
 
-            # Continuous safe force guard while closing with the Jaw Width slider
+            # Continuous fail-safe force & tactile-health guard while closing with Jaw Width slider
             if (
                 self.ctrl.torque_enabled
                 and not self._busy_motion
@@ -414,22 +414,31 @@ class GripperControlGUI:
                 and self._cmd_width_mm < st.width_mm - 0.5
             ):
                 c_cfg = self.ctrl.cfg.control
-                max_f = max(st.tactile.left.normal_force_n, st.tactile.right.normal_force_n)
-                over_tactile = st.tactile_healthy and max_f >= c_cfg.max_safe_force_n
-                over_servo = (
-                    abs(st.gripper_servo.load_pct) >= c_cfg.grasp_stall_load_pct
-                    or st.gripper_servo.current_ma >= c_cfg.grasp_stall_current_ma
-                )
-                if over_tactile or over_servo:
+                if self.ctrl.sensor is not None and not st.tactile_healthy:
                     self._cmd_width_mm = st.width_mm
-                    self.ctrl.set_width(st.width_mm, speed=int(self.var_speed.get()), force_guard=False)
-                    self._sync_sliders_to(width_mm=st.width_mm)
-                    reason = (
-                        f"F={max_f:.2f} N >= {c_cfg.max_safe_force_n:.1f} N"
-                        if over_tactile
-                        else f"servo load={st.gripper_servo.load_pct:.0f}% / I={st.gripper_servo.current_ma:.0f} mA"
+                    reason = self.ctrl._apply_tactile_fault_action(
+                        st.width_mm, speed=int(self.var_speed.get()), acc=self.ctrl.cfg.servos.default_acc
                     )
-                    self._set_status(f"SAFE FORCE GUARD: stopped jaw at {st.width_mm:.1f} mm ({reason})")
+                    self._refresh_torque_button()
+                    self._sync_sliders_to(width_mm=st.width_mm)
+                    self._set_status(f"TACTILE FAULT ({reason}): halted jaw at {st.width_mm:.1f} mm")
+                else:
+                    max_f = max(st.tactile.left.normal_force_n, st.tactile.right.normal_force_n)
+                    over_tactile = st.tactile_healthy and max_f >= c_cfg.max_safe_force_n
+                    over_jam = (
+                        abs(st.gripper_servo.load_pct) >= c_cfg.grasp_stall_load_pct
+                        or st.gripper_servo.current_ma >= c_cfg.grasp_stall_current_ma
+                    )
+                    if over_tactile or over_jam:
+                        self._cmd_width_mm = st.width_mm
+                        self.ctrl.set_width(st.width_mm, speed=int(self.var_speed.get()), force_guard=False)
+                        self._sync_sliders_to(width_mm=st.width_mm)
+                        reason = (
+                            f"F={max_f:.2f} N >= {c_cfg.max_safe_force_n:.1f} N"
+                            if over_tactile
+                            else f"emergency jam: load={st.gripper_servo.load_pct:.0f}% / I={st.gripper_servo.current_ma:.0f} mA"
+                        )
+                        self._set_status(f"SAFE FORCE GUARD: stopped jaw at {st.width_mm:.1f} mm ({reason})")
 
             # Keep sliders mirrored to real hardware while Torque is OFF or during grasp
             if not self.ctrl.torque_enabled or self._busy_motion:
@@ -446,9 +455,10 @@ class GripperControlGUI:
                     bg="#27ae60",
                 )
             else:
+                mode_lbl = "TORQUE OFF" if self.ctrl.cfg.control.on_tactile_fault == "disable" else "HOLD POSITION"
                 self.lbl_health.config(
-                    text="TACTILE: OFFLINE / STALE — SERVO TORQUE FALLBACK ACTIVE",
-                    bg="#d35400",
+                    text=f"TACTILE: DISCONNECTED / STALE — FAIL-SAFE ({mode_lbl})",
+                    bg="#c0392b",
                 )
 
             tl = st.tactile.left

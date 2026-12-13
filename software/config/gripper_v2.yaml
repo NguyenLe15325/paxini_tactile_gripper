@@ -57,10 +57,9 @@ control:
   grasp_default_target_force_n: 2.0
   max_safe_force_n: 8.0
   tactile_stale_timeout_s: 0.25
+  on_tactile_fault: "hold"      # "hold" (stop & hold position) or "disable" (turn servo torque OFF)
   grasp_step_mm: 1.0
   grasp_loop_hz: 50.0
+  # Emergency hard-jam cutoff only (not used for force-controlled grasping)
   grasp_stall_load_pct: 40.0
   grasp_stall_current_ma: 900.0
-  grasp_stall_pos_error_mm: 3.5
-  grasp_stall_duration_s: 0.18
-  fallback_torque_limit: 350
