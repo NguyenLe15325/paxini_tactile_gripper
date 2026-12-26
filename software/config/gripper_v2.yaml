@@ -8,8 +8,8 @@ geometry:
   finger_axis_z_mm: 152.95
   pad_length_mm: 53.0
   pad_width_mm: 25.0
-  finger_min_deg: -90.0
-  finger_max_deg: 90.0
+  finger_min_deg: -160.0
+  finger_max_deg: 160.0
 servos:
   port: auto
   baudrate: 1000000
@@ -30,22 +30,22 @@ servos:
     soft_max_width_mm: 102.0
   left_finger:
     id: 2
-    min_tick: 1024
-    max_tick: 3072
+    min_tick: 260
+    max_tick: 3900
     neutral_tick: null
     direction_sign: 1
     soft_margin_ticks: 15
-    soft_min_deg: -88.0
-    soft_max_deg: 88.0
+    soft_min_deg: -158.0
+    soft_max_deg: 158.0
   right_finger:
     id: 3
-    min_tick: 1024
-    max_tick: 3072
+    min_tick: 215
+    max_tick: 3855
     neutral_tick: null
     direction_sign: -1
     soft_margin_ticks: 15
-    soft_min_deg: -88.0
-    soft_max_deg: 88.0
+    soft_min_deg: -158.0
+    soft_max_deg: 158.0
 tactile:
   port: auto
   left_channel: Little-Proximal
@@ -57,9 +57,8 @@ control:
   grasp_default_target_force_n: 2.0
   max_safe_force_n: 8.0
   tactile_stale_timeout_s: 0.25
-  on_tactile_fault: "hold"      # "hold" (stop & hold position) or "disable" (turn servo torque OFF)
+  on_tactile_fault: hold
   grasp_step_mm: 1.0
   grasp_loop_hz: 50.0
-  # Emergency hard-jam cutoff only (not used for force-controlled grasping)
   grasp_stall_load_pct: 40.0
   grasp_stall_current_ma: 900.0
