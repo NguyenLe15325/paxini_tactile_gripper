@@ -29,8 +29,8 @@ class GeometryConfig:
     finger_axis_z_mm: float = 152.95
     pad_length_mm: float = 53.0
     pad_width_mm: float = 25.0
-    finger_min_deg: float = -90.0
-    finger_max_deg: float = 90.0
+    finger_min_deg: float = -160.0
+    finger_max_deg: float = 160.0
 
     @property
     def pitch_diameter_mm(self) -> float:
@@ -55,13 +55,13 @@ class GripperServoConfig:
 @dataclass
 class FingerServoConfig:
     id: int = 2
-    min_tick: int = 1024
-    max_tick: int = 3072
+    min_tick: int = 228
+    max_tick: int = 3868
     neutral_tick: int | None = None
     direction_sign: int = 1
     soft_margin_ticks: int = 15
-    soft_min_deg: float = -88.0
-    soft_max_deg: float = 88.0
+    soft_min_deg: float = -158.0
+    soft_max_deg: float = 158.0
 
     @property
     def resolved_neutral_tick(self) -> float:

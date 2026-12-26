@@ -2,7 +2,7 @@
 
 Mirrors:
   - Parallel jaw opening (left_slider_joint & right_slider_joint)
-  - Independent ±90° finger rotations (left_finger_joint & right_finger_joint)
+  - Independent ±160° finger rotations (left_finger_joint & right_finger_joint)
   - Real-time pad contact intensity coloring (blue -> yellow -> red by normal force)
   - 3D tactile resultant force arrows rendered directly on both CP-L5325-Omega sensor pads
 """

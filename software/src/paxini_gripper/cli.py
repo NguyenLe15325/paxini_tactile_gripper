@@ -243,8 +243,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("move", help="Command gripper width (mm) and/or finger angles (deg)")
     sp.add_argument("--width", type=float, default=None, help="Target opening width in mm")
-    sp.add_argument("--left", type=float, default=None, help="Left finger angle in deg (-90..+90)")
-    sp.add_argument("--right", type=float, default=None, help="Right finger angle in deg (-90..+90)")
+    sp.add_argument("--left", type=float, default=None, help="Left finger angle in deg (-158..+158)")
+    sp.add_argument("--right", type=float, default=None, help="Right finger angle in deg (-158..+158)")
     sp.add_argument("--mock", action="store_true", help="Run with mock hardware")
     sp.set_defaults(func=cmd_move)
 

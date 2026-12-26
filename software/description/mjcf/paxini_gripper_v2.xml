@@ -8,8 +8,8 @@
     Joint convention:
       left_slider_joint  : [0.0, 0.051525] m along +X (0 = closed, 0.051525 = 103.05 mm open)
       right_slider_joint : [0.0, 0.051525] m along -X (coupled 1:1 with left_slider_joint)
-      left_finger_joint  : [-pi/2, +pi/2] rad around +X at Z=0.15295 m
-      right_finger_joint : [-pi/2, +pi/2] rad around +X at Z=0.15295 m
+      left_finger_joint  : [-2.7925, +2.7925] rad (±160 deg) around +X at Z=0.15295 m
+      right_finger_joint : [-2.7925, +2.7925] rad (±160 deg) around +X at Z=0.15295 m
   -->
   <compiler angle="radian" meshdir="../meshes" autolimits="true"/>
 
@@ -54,7 +54,7 @@
 
         <body name="left_finger_link" pos="0 0 0.15295">
           <inertial pos="0.010 0 0" mass="0.035" diaginertia="0.000012 0.000010 0.000005"/>
-          <joint name="left_finger_joint" type="hinge" axis="1 0 0" range="-1.57079632679 1.57079632679" damping="0.1"/>
+          <joint name="left_finger_joint" type="hinge" axis="1 0 0" range="-2.79252680319 2.79252680319" damping="0.1"/>
           <geom name="left_finger_visual" class="visual" mesh="left_finger_mesh" pos="-0.051525 0 -0.15295" material="mat_finger"/>
           <geom name="left_finger_collision" class="collision" pos="0.0098 0 0" size="0.0098 0.0127 0.0267"/>
           <!-- Tactile pad frame (PXSR verified: +Y = +Z_base, +Z = -X_base inward, +X = -Y_base) -->
@@ -71,7 +71,7 @@
 
         <body name="right_finger_link" pos="0 0 0.15295">
           <inertial pos="-0.010 0 0" mass="0.035" diaginertia="0.000012 0.000010 0.000005"/>
-          <joint name="right_finger_joint" type="hinge" axis="1 0 0" range="-1.57079632679 1.57079632679" damping="0.1"/>
+          <joint name="right_finger_joint" type="hinge" axis="1 0 0" range="-2.79252680319 2.79252680319" damping="0.1"/>
           <geom name="right_finger_visual" class="visual" mesh="right_finger_mesh" pos="0.051525 0 -0.15295" material="mat_finger"/>
           <geom name="right_finger_collision" class="collision" pos="-0.0098 0 0" size="0.0098 0.0127 0.0267"/>
           <!-- Tactile pad frame (PXSR verified: +Y = +Z_base, +Z = +X_base inward, +X = +Y_base) -->
@@ -87,8 +87,8 @@
 
   <actuator>
     <position name="gripper_width_act" joint="left_slider_joint" kp="400" ctrlrange="0.0 0.051525" forcerange="-30 30"/>
-    <position name="left_finger_act" joint="left_finger_joint" kp="15" ctrlrange="-1.57079632679 1.57079632679" forcerange="-3 3"/>
-    <position name="right_finger_act" joint="right_finger_joint" kp="15" ctrlrange="-1.57079632679 1.57079632679" forcerange="-3 3"/>
+    <position name="left_finger_act" joint="left_finger_joint" kp="15" ctrlrange="-2.79252680319 2.79252680319" forcerange="-3 3"/>
+    <position name="right_finger_act" joint="right_finger_joint" kp="15" ctrlrange="-2.79252680319 2.79252680319" forcerange="-3 3"/>
   </actuator>
 
   <sensor>

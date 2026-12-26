@@ -22,7 +22,7 @@
       max_width:=0.10305
       export_width:=0.10305
       finger_axis_z:=0.15295
-      finger_limit_rad:=1.57079632679
+      finger_limit_rad:=2.79252680319
       *origin">
 
     <xacro:property name="half_stroke" value="${max_width / 2.0}"/>

@@ -55,7 +55,7 @@ tactile:
   poll_hz: 100.0
 control:
   grasp_default_target_force_n: 2.0
-  max_safe_force_n: 8.0
+  max_safe_force_n: 18.0
   tactile_stale_timeout_s: 0.25
   on_tactile_fault: hold
   grasp_step_mm: 1.0

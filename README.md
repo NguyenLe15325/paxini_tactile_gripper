@@ -1,13 +1,13 @@
 # PaXini Tactile Gripper (v2.0.0)
 
-A compact 3-DOF parallel tactile gripper giving any generic robot arm (natively compatible with the **reBot Arm B601 RS**) dual **6-DOF Force/Torque & 239-point distributed tactile sensing** plus independent `±90°` in-hand finger rotation for dexterous object manipulation without moving the entire arm.
+A compact 3-DOF parallel tactile gripper giving any generic robot arm (natively compatible with the **reBot Arm B601 RS**) dual **6-DOF Force/Torque & 239-point distributed tactile sensing** plus independent `±160°` HW (`±158°` SW) in-hand finger rotation for dexterous object manipulation without moving the entire arm.
 
 ## Hardware Architecture
 
 | Subsystem | Component | Notes |
 |---|---|---|
 | **Gripping Actuator** | 1× Feetech **STS3250** (12 V, ID `1`) | Drives two opposing racks via `m = 1.25, 20T` spur pinion (`25.0 mm` pitch dia) on a `200 mm` MGN12C linear rail (`0–103.05 mm` opening) |
-| **Finger Rotation** | 2× Feetech **STS3215** (12 V, ID `2` Left / ID `3` Right) | `±90°` rotation per finger (`0°` = sensor pad straight/parallel) |
+| **Finger Rotation** | 2× Feetech **STS3215** (12 V, ID `2` Left / ID `3` Right) | `±160°` HW / `±158°` SW rotation per finger (`0°` = sensor pad straight/parallel) |
 | **Servo Bus** | **FE-URT-1** USB-to-TTL board | `1,000,000` baud, 12 V power via internal DC022B jack, auto-detected via USB-UART VID (`CH340`/`CP210x`/`FTDI`) |
 | **Tactile Sensors** | 2× **PaXini PX-6AX GEN3 CP-L5325-Omega** (`53 × 25 mm`, 239 taxels each) | Connected via **PaXini High-Speed Communication Board** (5-port USB CDC, auto-detected via GigaDevice/STM32 VID + handshake) |
 | **Arm Flange** | `2-M7-STATOR` mount | Drop-in compatible with `reBot B601 RS` (`gripper_end`), generic URDF/Xacro & MJCF mount for any arm |
@@ -45,7 +45,7 @@ Verified against PaXini PXSR at `0°` neutral:
 >
 > 1. **Mechanical travel MUST lie strictly inside `[0, 4095]` without crossing the `0 / 4095` wrap boundary** (center neutral near tick `2048`):
 >    - **STS3250 gripper (`103.05 mm` stroke on `m=1.25, 20T` pinion)**: `~236.2° ≈ 2687 ticks` → roughly `[704, 3391]` (`~62°` margin on each side from `0/4095`).
->    - **STS3215 fingers (`±90°`)**: `180° = 2048 ticks` → roughly `[1024, 3072]` (`90°` margin on each side from `0/4095`).
+>    - **STS3215 fingers (`±160°`)**: `320° ≈ 3640 ticks` → roughly `[228, 3868]` (`~20°` margin on each side from `0/4095`).
 > 2. **Why this matters**: If a servo rotates past `0` (including when pushed by hand while **powered off**), on the next power cycle the encoder always initializes its position in **loop 0** (`[0, 4095]`), losing any multi-turn count. Subsequent position commands can drive the servo straight through mechanical hard stops.
 > 3. **Startup Verification & Live EEPROM Sync**: With `read_eeprom_limits_on_connect: true` in [software/config/gripper_v2.yaml](software/config/gripper_v2.yaml), `GripperController` reads live EEPROM registers `9` & `11` and present positions **before enabling torque**, refuses torque-on if limits wrap or any servo boots out-of-range, and enforces software soft margins (`soft_margin_ticks`) + non-zero `speed` and `acc`. *(YAML `min_tick`/`max_tick` are only fallbacks for `--mock` mode; `neutral_tick: null` auto-centers at `(eeprom_min + eeprom_max) / 2`.)*
 > 4. **Unique Servo IDs**: Ensure all 3 servos on FE-URT-1 have distinct IDs (**ID `1`** = STS3250, **ID `2`** = Left STS3215, **ID `3`** = Right STS3215).
@@ -54,7 +54,7 @@ Verified against PaXini PXSR at `0°` neutral:
 
 | Layer | Mechanism | Behavior |
 |---|---|---|
-| **1. Tactile force limit** | `target_force_n` clamped `<= max_safe_force_n` (`8.0 N`) | Stops & holds on contact in `grasp_until_contact()`, `close_jaws(safe=True)`, guarded `set_width()` closing moves, and the GUI Jaw Width slider (reopening is always allowed). |
+| **1. Tactile force limit** | `target_force_n` clamped `<= max_safe_force_n` (`18.0 N`) | Stops & holds on contact in `grasp_until_contact()`, `close_jaws(safe=True)`, guarded `set_width()` closing moves, and the GUI Jaw Width slider (reopening is always allowed). |
 | **2. Tactile fault fail-safe** | Detects disconnected / stale frames (`> 0.25 s`) or `NaN` | Immediately halts closing and either **holds current position** (`on_tactile_fault: "hold"`, default) or **disables torque** (`"disable"`) — never blindly squeezes using servo torque. |
 | **3. Emergency jam + EEPROM guard** | STS3250 `load_pct >= 40%` / `current_ma >= 900 mA` + [hardware/README.md](hardware/README.md) (`*_safe.xdat`) | Emergency stop for off-pad mechanical jams plus hardware hard limits, `60%` torque cap, `50% / 1 s` overload timer, and thermal/voltage cutoffs. |
 
@@ -173,7 +173,7 @@ paxini_tactile_gripper/
     ├── examples/             # arm_integration_example.py (canonical generic arm integration script)
     ├── src/paxini_gripper/
     │   ├── config.py         # Typed YAML loader + single-turn safety validation
-    │   ├── kinematics.py     # Rack-and-pinion, ±90° finger & verified PXSR 3D frame transforms
+    │   ├── kinematics.py     # Rack-and-pinion, ±160° finger & verified PXSR 3D frame transforms
     │   ├── tactile_geometry.py # 239-taxel curved-surface 6-DOF wrench & CoP computation
     │   ├── drivers/          # Native FE-URT-1 Feetech STS bus & PaXini High-Speed Board drivers
     │   ├── controller.py     # Unified GripperController with tactile fail-safe hold/disable

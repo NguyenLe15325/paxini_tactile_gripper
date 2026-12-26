@@ -17,7 +17,7 @@ class GenericArmGripperAdapter:
     """Normalized observation/action end-effector adapter for generic arm pipelines.
 
     Action space (3-DOF):
-      [width_norm (0..1), left_finger_rad (-pi/2..+pi/2), right_finger_rad (-pi/2..+pi/2)]
+      [width_norm (0..1), left_finger_rad (-2.76..+2.76), right_finger_rad (-2.76..+2.76)]
     Observation dict:
       joint_positions, width_mm, width_norm, left_finger_rad, right_finger_rad,
       left_force_base_n, right_force_base_n, left_normal_force_n, right_normal_force_n,
